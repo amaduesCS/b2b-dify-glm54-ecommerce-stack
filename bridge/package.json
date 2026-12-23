@@ -1,0 +1,14 @@
+{
+  "name": "b2b-feishu-alert-bridge",
+  "version": "1.0.0",
+  "description": "Zero-dependency Node.js 22 HTTP webhook bridge translating Dify GLM-5.4 workflows into signed Feishu Interactive Cards with HMAC auth, rate limiting, and dead-letter JSONL persistence.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node feishu-alert-bridge.mjs",
+    "dry-run": "node feishu-alert-bridge.mjs --dry-run",
+    "test": "node --test bridge.test.mjs"
+  }
+}

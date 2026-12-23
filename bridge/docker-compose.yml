@@ -1,0 +1,33 @@
+services:
+  feishu-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: b2b-feishu-alert-bridge
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${PORT:-8787}"
+      DRY_RUN: "${DRY_RUN:-false}"
+      DEAD_LETTER_PATH: "/app/data/dead-letter.jsonl"
+    ports:
+      - "127.0.0.1:${PORT:-8787}:8787"
+    volumes:
+      - bridge_data:/app/data
+    networks:
+      - dify_enterprise_net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  bridge_data:
+
+networks:
+  dify_enterprise_net:
+    driver: bridge

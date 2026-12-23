@@ -1,0 +1,399 @@
+app:
+  description: "电商每日经营异动巡检与 30 秒高管晨报工作流（GMV 环比 / 退款率 / 广告 ROI 确定性规则阈值检测 -> 智谱 GLM-5.4 生成 30 秒管理层决策晨报 -> 自动分级触发飞书互动告警卡片）。兼容 Dify 0.10+ / 1.x。"
+  icon: "activity"
+  icon_background: "#78350F"
+  mode: workflow
+  name: "03-电商每日经营异动巡检告警 (GLM-5.4 企业版)"
+  use_icon_as_answer_icon: false
+kind: app
+version: 0.1.5
+workflow:
+  environment_variables:
+    - description: "智谱 GLM-5.4 OpenAI 兼容端点（客户自有 API Key）"
+      id: "env_glm_api_base"
+      name: "GLM_API_BASE"
+      selector:
+        - env
+        - GLM_API_BASE
+      value: "https://open.bigmodel.cn/api/coding/paas/v4"
+      value_type: string
+    - description: "私有化飞书经营告警桥接服务地址"
+      id: "env_bridge_url"
+      name: "FEISHU_BRIDGE_URL"
+      selector:
+        - env
+        - FEISHU_BRIDGE_URL
+      value: "http://feishu-bridge:8787/webhook/dify/ops_anomaly"
+      value_type: string
+    - description: "桥接服务鉴权 Bearer Token"
+      id: "env_bridge_token"
+      name: "BRIDGE_BEARER_TOKEN"
+      selector:
+        - env
+        - BRIDGE_BEARER_TOKEN
+      value: "REPLACE_WITH_CLIENT_BRIDGE_TOKEN"
+      value_type: secret
+  features:
+    file_upload:
+      image:
+        enabled: false
+    retriever_resource:
+      enabled: false
+  graph:
+    edges:
+      - id: "e_start_metrics"
+        source: "node_start"
+        sourceHandle: "source"
+        target: "node_code_threshold_engine"
+        targetHandle: "target"
+      - id: "e_metrics_llm"
+        source: "node_code_threshold_engine"
+        sourceHandle: "source"
+        target: "node_llm_exec_briefing"
+        targetHandle: "target"
+      - id: "e_llm_pack"
+        source: "node_llm_exec_briefing"
+        sourceHandle: "source"
+        target: "node_code_alert_payload"
+        targetHandle: "target"
+      - id: "e_pack_branch"
+        source: "node_code_alert_payload"
+        sourceHandle: "source"
+        target: "node_if_trigger_card"
+        targetHandle: "target"
+      - id: "e_trigger_yes"
+        source: "node_if_trigger_card"
+        sourceHandle: "true"
+        target: "node_http_feishu_alert"
+        targetHandle: "target"
+      - id: "e_http_end"
+        source: "node_http_feishu_alert"
+        sourceHandle: "source"
+        target: "node_end"
+        targetHandle: "target"
+      - id: "e_trigger_no"
+        source: "node_if_trigger_card"
+        sourceHandle: "false"
+        target: "node_end"
+        targetHandle: "target"
+    nodes:
+      - id: "node_start"
+        position: { x: 80, y: 280 }
+        type: custom
+        data:
+          title: "每日经营指标输入（可由 ERP/定时脚本触发）"
+          type: start
+          variables:
+            - label: "店铺名称"
+              max_length: 64
+              required: true
+              type: text-input
+              variable: store_name
+              default: "天猫官方旗舰店"
+            - label: "统计日期"
+              max_length: 32
+              required: true
+              type: text-input
+              variable: report_date
+              default: "2026-12-24"
+            - label: "当日 GMV（元）"
+              required: true
+              type: number
+              variable: gmv_today
+              default: 142800
+            - label: "近7日日均基线 GMV（元）"
+              required: true
+              type: number
+              variable: gmv_baseline
+              default: 185000
+            - label: "当日退款率（%）"
+              required: true
+              type: number
+              variable: refund_rate_pct
+              default: 19.6
+            - label: "退款率告警阈值（%）"
+              required: true
+              type: number
+              variable: refund_threshold_pct
+              default: 12.0
+            - label: "当日付费广告消耗（元）"
+              required: true
+              type: number
+              variable: ad_spend
+              default: 36500
+            - label: "当日广告综合 ROI"
+              required: true
+              type: number
+              variable: ad_roi
+              default: 1.72
+            - label: "广告 ROI 告警下限"
+              required: true
+              type: number
+              variable: roi_threshold
+              default: 2.50
+            - label: "异常 SKU 摘要（可选 JSON 或文本）"
+              max_length: 4000
+              required: false
+              type: paragraph
+              variable: top_sku_notes
+              default: "SKU-A102 冲锋衣昨日退款单量环比 +84%，主要原因为尺码偏小与发错颜色。"
+            - label: "正常日是否仍发送飞书晨报"
+              max_length: 16
+              options: ["always", "anomaly_only"]
+              required: false
+              type: select
+              variable: notify_mode
+              default: "always"
+      - id: "node_code_threshold_engine"
+        position: { x: 400, y: 280 }
+        type: custom
+        data:
+          title: "确定性经营异动阈值检测引擎"
+          type: code
+          code_language: python3
+          variables:
+            - variable: gmv_today
+              value_selector: ["node_start", "gmv_today"]
+            - variable: gmv_baseline
+              value_selector: ["node_start", "gmv_baseline"]
+            - variable: refund_rate_pct
+              value_selector: ["node_start", "refund_rate_pct"]
+            - variable: refund_threshold_pct
+              value_selector: ["node_start", "refund_threshold_pct"]
+            - variable: ad_spend
+              value_selector: ["node_start", "ad_spend"]
+            - variable: ad_roi
+              value_selector: ["node_start", "ad_roi"]
+            - variable: roi_threshold
+              value_selector: ["node_start", "roi_threshold"]
+          code: |
+            import json
+
+            def main(gmv_today: float, gmv_baseline: float, refund_rate_pct: float, refund_threshold_pct: float, ad_spend: float, ad_roi: float, roi_threshold: float) -> dict:
+                baseline = max(float(gmv_baseline or 1.0), 1.0)
+                gmv_delta_pct = round(((float(gmv_today) - baseline) / baseline) * 100.0, 2)
+                refund_gap_pct = round(float(refund_rate_pct) - float(refund_threshold_pct), 2)
+                roi_gap = round(float(ad_roi) - float(roi_threshold), 2)
+                estimated_refund_loss = round(float(gmv_today) * (float(refund_rate_pct) / 100.0), 2)
+
+                anomalies = []
+                if refund_gap_pct > 0:
+                    anomalies.append({
+                        "metric": "refund_rate_pct",
+                        "label": "退款率飙升",
+                        "current": f"{float(refund_rate_pct):.2f}%",
+                        "threshold": f"<= {float(refund_threshold_pct):.2f}%",
+                        "severity": "P0_CRITICAL" if refund_gap_pct >= 5.0 else "P1_WARNING"
+                    })
+                if roi_gap < 0:
+                    anomalies.append({
+                        "metric": "ad_roi",
+                        "label": "广告 ROI 跌破安全线",
+                        "current": f"{float(ad_roi):.2f}",
+                        "threshold": f">= {float(roi_threshold):.2f}",
+                        "severity": "P0_CRITICAL" if roi_gap <= -0.6 else "P1_WARNING"
+                    })
+                if gmv_delta_pct <= -15.0:
+                    anomalies.append({
+                        "metric": "gmv_delta_pct",
+                        "label": "GMV 较7日基线显著下滑",
+                        "current": f"{gmv_delta_pct:+.2f}%",
+                        "threshold": "> -15.00%",
+                        "severity": "P0_CRITICAL" if gmv_delta_pct <= -25.0 else "P1_WARNING"
+                    })
+
+                if any(a["severity"] == "P0_CRITICAL" for a in anomalies) or len(anomalies) >= 2:
+                    overall_severity = "P0_CRITICAL"
+                elif len(anomalies) == 1:
+                    overall_severity = "P1_WARNING"
+                else:
+                    overall_severity = "P2_NORMAL"
+
+                return {
+                    "overall_severity": overall_severity,
+                    "has_anomaly": "true" if len(anomalies) > 0 else "false",
+                    "gmv_delta_pct": gmv_delta_pct,
+                    "estimated_refund_loss": estimated_refund_loss,
+                    "anomalies_json": json.dumps(anomalies, ensure_ascii=False),
+                    "anomaly_count": len(anomalies)
+                }
+          outputs:
+            overall_severity: { type: string }
+            has_anomaly: { type: string }
+            gmv_delta_pct: { type: number }
+            estimated_refund_loss: { type: number }
+            anomalies_json: { type: string }
+            anomaly_count: { type: number }
+      - id: "node_llm_exec_briefing"
+        position: { x: 740, y: 280 }
+        type: custom
+        data:
+          title: "GLM-5.4 生成管理层 30 秒决策晨报"
+          type: llm
+          model:
+            provider: openai_api_compatible
+            name: glm-5.4
+            mode: chat
+            completion_params:
+              temperature: 0.2
+              max_tokens: 1024
+              response_format: "json_object"
+          prompt_template:
+            - role: system
+              text: |
+                你是服务于电商创始人/运营总监的经营分析合伙人。严格依据系统提供的精确核算数据撰写「30秒管理层晨报」，禁止篡改或自行重算数字。
+                严格输出合法 JSON：
+                {
+                  "headline": "24字以内的经营状态总览标题",
+                  "executive_summary": "不超过90字的核心结论，直击利润与风险",
+                  "root_cause_hypotheses": ["根因排查点1", "根因排查点2"],
+                  "priority_actions": [
+                    {"owner": "投放/客服/仓储/商品", "deadline": "今日12:00前", "action": "可执行止损或放量动作"}
+                  ]
+                }
+            - role: user
+              text: |
+                【店铺】{{#node_start.store_name#}} | 【日期】{{#node_start.report_date#}}
+                【告警级别】{{#node_code_threshold_engine.overall_severity#}}
+                【GMV】当日 ¥{{#node_start.gmv_today#}}（7日基线 ¥{{#node_start.gmv_baseline#}}，环比 {{#node_code_threshold_engine.gmv_delta_pct#}}%）
+                【退款率】{{#node_start.refund_rate_pct#}}%（阈值 {{#node_start.refund_threshold_pct#}}%，预估退款额 ¥{{#node_code_threshold_engine.estimated_refund_loss#}}）
+                【广告投放】消耗 ¥{{#node_start.ad_spend#}}，ROI {{#node_start.ad_roi#}}（安全下限 {{#node_start.roi_threshold#}}）
+                【规则命中异动】{{#node_code_threshold_engine.anomalies_json#}}
+                【异常 SKU 备注】{{#node_start.top_sku_notes#}}
+      - id: "node_code_alert_payload"
+        position: { x: 1080, y: 280 }
+        type: custom
+        data:
+          title: "装配飞书卡片告警载荷"
+          type: code
+          code_language: python3
+          variables:
+            - variable: briefing_raw
+              value_selector: ["node_llm_exec_briefing", "text"]
+            - variable: store_name
+              value_selector: ["node_start", "store_name"]
+            - variable: report_date
+              value_selector: ["node_start", "report_date"]
+            - variable: gmv_today
+              value_selector: ["node_start", "gmv_today"]
+            - variable: gmv_baseline
+              value_selector: ["node_start", "gmv_baseline"]
+            - variable: refund_rate_pct
+              value_selector: ["node_start", "refund_rate_pct"]
+            - variable: refund_threshold_pct
+              value_selector: ["node_start", "refund_threshold_pct"]
+            - variable: ad_spend
+              value_selector: ["node_start", "ad_spend"]
+            - variable: ad_roi
+              value_selector: ["node_start", "ad_roi"]
+            - variable: roi_threshold
+              value_selector: ["node_start", "roi_threshold"]
+            - variable: severity
+              value_selector: ["node_code_threshold_engine", "overall_severity"]
+            - variable: anomalies_json
+              value_selector: ["node_code_threshold_engine", "anomalies_json"]
+            - variable: notify_mode
+              value_selector: ["node_start", "notify_mode"]
+          code: |
+            import json
+
+            def main(briefing_raw: str, store_name: str, report_date: str, gmv_today: float, gmv_baseline: float, refund_rate_pct: float, refund_threshold_pct: float, ad_spend: float, ad_roi: float, roi_threshold: float, severity: str, anomalies_json: str, notify_mode: str) -> dict:
+                try:
+                    cleaned = briefing_raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                    brief = json.loads(cleaned)
+                except Exception:
+                    brief = {
+                        "headline": f"{store_name} {report_date} 经营巡检报告",
+                        "executive_summary": "系统已完成阈值巡检，请关注核心指标波动。",
+                        "root_cause_hypotheses": ["请核查高退款 SKU 与高消耗低效计划"],
+                        "priority_actions": [{"owner": "运营主管", "deadline": "今日12:00前", "action": "复盘异常指标并调整预算"}]
+                    }
+                anomalies = json.loads(anomalies_json or "[]")
+                should_send = (notify_mode == "always") or (len(anomalies) > 0)
+
+                actions_md = "\n".join([
+                    f"- [{a.get('owner','运营')} | {a.get('deadline','今日')}] {a.get('action','')}"
+                    for a in brief.get("priority_actions", [])
+                ])
+                briefing_markdown = (
+                    f"### {brief.get('headline','')}\n\n"
+                    f"**30秒结论**：{brief.get('executive_summary','')}\n\n"
+                    f"**今日优先动作**：\n{actions_md}"
+                )
+
+                payload = {
+                    "workflow_type": "ops_anomaly",
+                    "store_name": store_name,
+                    "report_date": report_date,
+                    "severity": severity,
+                    "metrics": {
+                        "gmv_today": gmv_today,
+                        "gmv_baseline": gmv_baseline,
+                        "refund_rate_pct": refund_rate_pct,
+                        "refund_threshold_pct": refund_threshold_pct,
+                        "ad_spend": ad_spend,
+                        "ad_roi": ad_roi,
+                        "roi_threshold": roi_threshold
+                    },
+                    "anomalies": anomalies,
+                    "headline": brief.get("headline", ""),
+                    "executive_summary": brief.get("executive_summary", ""),
+                    "priority_actions": brief.get("priority_actions", [])
+                }
+
+                return {
+                    "should_send": "true" if should_send else "false",
+                    "briefing_markdown": briefing_markdown,
+                    "alert_payload_json": json.dumps(payload, ensure_ascii=False)
+                }
+          outputs:
+            should_send: { type: string }
+            briefing_markdown: { type: string }
+            alert_payload_json: { type: string }
+      - id: "node_if_trigger_card"
+        position: { x: 1400, y: 280 }
+        type: custom
+        data:
+          title: "判断是否推送飞书告警卡片"
+          type: if-else
+          cases:
+            - case_id: "true"
+              logical_operator: and
+              conditions:
+                - comparison_operator: is
+                  value: "true"
+                  variable_selector: ["node_code_alert_payload", "should_send"]
+      - id: "node_http_feishu_alert"
+        position: { x: 1720, y: 180 }
+        type: custom
+        data:
+          title: "触发飞书经营告警互动卡片"
+          type: http-request
+          method: post
+          url: "{{#env.FEISHU_BRIDGE_URL#}}"
+          authorization:
+            type: api-key
+            config:
+              type: bearer
+              api_key: "{{#env.BRIDGE_BEARER_TOKEN#}}"
+          headers: "Content-Type: application/json\nX-Dify-Workflow: 03-daily-ops-anomaly-alert"
+          body:
+            type: raw-text
+            data: "{{#node_code_alert_payload.alert_payload_json#}}"
+          timeout:
+            connect: 5
+            read: 10
+            write: 5
+      - id: "node_end"
+        position: { x: 2040, y: 280 }
+        type: custom
+        data:
+          title: "输出经营晨报与告警状态"
+          type: end
+          outputs:
+            - value_selector: ["node_code_alert_payload", "briefing_markdown"]
+              variable: briefing_markdown
+            - value_selector: ["node_code_threshold_engine", "overall_severity"]
+              variable: severity
+            - value_selector: ["node_code_alert_payload", "alert_payload_json"]
+              variable: alert_payload_json

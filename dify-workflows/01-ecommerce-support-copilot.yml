@@ -1,0 +1,518 @@
+app:
+  description: "企业级电商智能售前售后 Copilot（意图四分类分流：物流查询/退换货政策/尺码推荐/投诉升级 -> 知识库 RAG 检索 -> 智谱 GLM-5.4 推理与置信度评分 -> 置信度低于阈值或强投诉自动转人工，并输出结构化飞书工单 JSON 至私有化告警桥接服务）。兼容 Dify 0.10+ / 1.x。"
+  icon: "briefcase"
+  icon_background: "#0F172A"
+  mode: advanced-chat
+  name: "01-电商智能售前售后 Copilot (GLM-5.4 企业版)"
+  use_icon_as_answer_icon: false
+kind: app
+version: 0.1.5
+workflow:
+  conversation_variables:
+    - description: "多轮会话中已识别的订单号"
+      id: "conv_order_id"
+      name: "cached_order_id"
+      selector:
+        - conversation
+        - cached_order_id
+      value: ""
+      value_type: string
+    - description: "最近一次路由的客户意图编码"
+      id: "conv_last_intent"
+      name: "last_intent"
+      selector:
+        - conversation
+        - last_intent
+      value: ""
+      value_type: string
+  environment_variables:
+    - description: "智谱 GLM-5.4 OpenAI 兼容端点（请使用客户自有 API Key 在 Dify 模型供应商中配置）"
+      id: "env_glm_api_base"
+      name: "GLM_API_BASE"
+      selector:
+        - env
+        - GLM_API_BASE
+      value: "https://open.bigmodel.cn/api/coding/paas/v4"
+      value_type: string
+    - description: "私有化飞书工单桥接服务地址（支持 Docker 内网或 HTTPS 域名）"
+      id: "env_bridge_url"
+      name: "FEISHU_BRIDGE_URL"
+      selector:
+        - env
+        - FEISHU_BRIDGE_URL
+      value: "http://feishu-bridge:8787/webhook/dify/support_ticket"
+      value_type: string
+    - description: "桥接服务鉴权 Token（与 bridge/.env 中 BRIDGE_BEARER_TOKEN 保持一致）"
+      id: "env_bridge_token"
+      name: "BRIDGE_BEARER_TOKEN"
+      selector:
+        - env
+        - BRIDGE_BEARER_TOKEN
+      value: "REPLACE_WITH_CLIENT_BRIDGE_TOKEN"
+      value_type: secret
+    - description: "自动转人工的最低置信度阈值（低于该值将强制建单并通知值班客服）"
+      id: "env_confidence_threshold"
+      name: "CONFIDENCE_THRESHOLD"
+      selector:
+        - env
+        - CONFIDENCE_THRESHOLD
+      value: "0.78"
+      value_type: string
+  features:
+    file_upload:
+      image:
+        enabled: true
+        number_limits: 3
+        transfer_methods:
+          - local_file
+          - remote_url
+    opening_statement: "您好，欢迎联系店铺智能客服助手。我可以为您即时处理：物流进度查询、7天无理由与售后退换政策说明、精准尺码推荐；若涉及复杂售后或投诉，系统将自动创建飞书加急工单并安排专属顾问介入。"
+    retriever_resource:
+      enabled: true
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions:
+      - "我的订单 ORD202612240088 发货三天还没更新物流，请帮我核查"
+      - "衣服吊牌未拆想换小一码，运费险怎么用？"
+      - "身高 176cm 体重 74kg 偏壮，这件冲锋衣建议拍 L 还是 XL？"
+      - "收到的商品有明显瑕疵，我要投诉并找售后主管处理"
+    suggested_questions_after_answer:
+      enabled: true
+  graph:
+    edges:
+      - id: "e_start_intent"
+        source: "node_start"
+        sourceHandle: "source"
+        target: "node_intent_router"
+        targetHandle: "target"
+      - id: "e_intent_logistics"
+        source: "node_intent_router"
+        sourceHandle: "logistics_query"
+        target: "node_kb_logistics"
+        targetHandle: "target"
+      - id: "e_intent_return"
+        source: "node_intent_router"
+        sourceHandle: "return_policy"
+        target: "node_kb_policy"
+        targetHandle: "target"
+      - id: "e_intent_size"
+        source: "node_intent_router"
+        sourceHandle: "size_recommendation"
+        target: "node_kb_size"
+        targetHandle: "target"
+      - id: "e_intent_complaint"
+        source: "node_intent_router"
+        sourceHandle: "complaint_escalation"
+        target: "node_llm_complaint_ticket"
+        targetHandle: "target"
+      - id: "e_kb_logistics_llm"
+        source: "node_kb_logistics"
+        sourceHandle: "source"
+        target: "node_llm_copilot"
+        targetHandle: "target"
+      - id: "e_kb_policy_llm"
+        source: "node_kb_policy"
+        sourceHandle: "source"
+        target: "node_llm_copilot"
+        targetHandle: "target"
+      - id: "e_kb_size_llm"
+        source: "node_kb_size"
+        sourceHandle: "source"
+        target: "node_llm_copilot"
+        targetHandle: "target"
+      - id: "e_llm_copilot_guard"
+        source: "node_llm_copilot"
+        sourceHandle: "source"
+        target: "node_code_confidence_guard"
+        targetHandle: "target"
+      - id: "e_guard_branch"
+        source: "node_code_confidence_guard"
+        sourceHandle: "source"
+        target: "node_if_escalate"
+        targetHandle: "target"
+      - id: "e_if_auto_reply"
+        source: "node_if_escalate"
+        sourceHandle: "false"
+        target: "node_answer_auto"
+        targetHandle: "target"
+      - id: "e_if_low_conf_escalate"
+        source: "node_if_escalate"
+        sourceHandle: "true"
+        target: "node_http_feishu_ticket"
+        targetHandle: "target"
+      - id: "e_complaint_to_http"
+        source: "node_llm_complaint_ticket"
+        sourceHandle: "source"
+        target: "node_code_complaint_pack"
+        targetHandle: "target"
+      - id: "e_complaint_pack_http"
+        source: "node_code_complaint_pack"
+        sourceHandle: "source"
+        target: "node_http_feishu_ticket"
+        targetHandle: "target"
+      - id: "e_http_to_answer_escalate"
+        source: "node_http_feishu_ticket"
+        sourceHandle: "source"
+        target: "node_answer_escalated"
+        targetHandle: "target"
+    nodes:
+      - id: "node_start"
+        position: { x: 60, y: 320 }
+        type: custom
+        data:
+          title: "会话入口"
+          type: start
+          variables:
+            - label: "店铺名称"
+              max_length: 64
+              required: false
+              type: text-input
+              variable: store_name
+              default: "官方旗舰店"
+            - label: "销售渠道"
+              max_length: 32
+              options: ["天猫/淘宝", "抖音电商", "小红书店铺", "微信视频号/小程序"]
+              required: false
+              type: select
+              variable: channel
+              default: "天猫/淘宝"
+            - label: "客户昵称或ID"
+              max_length: 64
+              required: false
+              type: text-input
+              variable: customer_id
+              default: "匿名访客"
+            - label: "订单号（可选）"
+              max_length: 64
+              required: false
+              type: text-input
+              variable: order_id
+              default: ""
+      - id: "node_intent_router"
+        position: { x: 340, y: 320 }
+        type: custom
+        data:
+          title: "四意图精准分流 (GLM-5.4)"
+          type: question-classifier
+          query_variable_selector: ["sys", "query"]
+          model:
+            provider: openai_api_compatible
+            name: glm-5.4
+            mode: chat
+            completion_params:
+              temperature: 0.1
+              max_tokens: 256
+          classes:
+            - id: "logistics_query"
+              name: "物流查询：查快递单号、催发货、揽收超时、物流停滞、修改收货地址"
+            - id: "return_policy"
+              name: "退换货政策：7天无理由、运费险规则、退款到账时效、拒收/换码流程、发票政策"
+            - id: "size_recommendation"
+              name: "尺码推荐：身高体重选码、版型松紧、材质洗护、色差与规格参数咨询"
+            - id: "complaint_escalation"
+              name: "投诉升级：明确要求转人工、商品破损瑕疵索赔、差评/12315投诉威胁、强烈负向情绪或高客单异常纠纷"
+          instruction: "严格按以上四类分流。只要用户出现『投诉、12315、工商、差评、骗子、破损赔付、找经理、转人工』等高风险关键词，必须优先分流至 complaint_escalation。"
+      - id: "node_kb_logistics"
+        position: { x: 660, y: 80 }
+        type: custom
+        data:
+          title: "检索物流与发货知识库"
+          type: knowledge-retrieval
+          query_variable_selector: ["sys", "query"]
+          dataset_ids:
+            - "REPLACE_WITH_LOGISTICS_KB_ID"
+          retrieval_mode: multiple
+          multiple_retrieval_config:
+            top_k: 4
+            score_threshold: 0.55
+            reranking_enable: false
+      - id: "node_kb_policy"
+        position: { x: 660, y: 260 }
+        type: custom
+        data:
+          title: "检索退换货与售后政策库"
+          type: knowledge-retrieval
+          query_variable_selector: ["sys", "query"]
+          dataset_ids:
+            - "REPLACE_WITH_RETURN_POLICY_KB_ID"
+          retrieval_mode: multiple
+          multiple_retrieval_config:
+            top_k: 4
+            score_threshold: 0.55
+            reranking_enable: false
+      - id: "node_kb_size"
+        position: { x: 660, y: 440 }
+        type: custom
+        data:
+          title: "检索商品尺码与参数知识库"
+          type: knowledge-retrieval
+          query_variable_selector: ["sys", "query"]
+          dataset_ids:
+            - "REPLACE_WITH_SIZE_GUIDE_KB_ID"
+          retrieval_mode: multiple
+          multiple_retrieval_config:
+            top_k: 4
+            score_threshold: 0.50
+            reranking_enable: false
+      - id: "node_llm_copilot"
+        position: { x: 980, y: 260 }
+        type: custom
+        data:
+          title: "GLM-5.4 知识库生成与置信度评估"
+          type: llm
+          model:
+            provider: openai_api_compatible
+            name: glm-5.4
+            mode: chat
+            completion_params:
+              temperature: 0.2
+              max_tokens: 1024
+              response_format: "json_object"
+          prompt_template:
+            - role: system
+              text: |
+                你是【{{#node_start.store_name#}}】的资深电商智能客服专家。请严格依据检索到的店铺知识库内容回答客户问题，禁止编造未记载的赔付承诺、折扣或物流单号。
+                你必须只输出合法 JSON，字段严格如下：
+                {
+                  "intent": "logistics_query | return_policy | size_recommendation",
+                  "reply_text": "专业、礼貌、直接可发送给客户的中文回复（控制在 180 字以内）",
+                  "confidence": 0.00到1.00之间的小数,
+                  "need_human": true或false,
+                  "missing_info": "如知识库缺失关键信息请说明，否则为空字符串",
+                  "extracted_order_id": "从对话中提取的订单号，无则为空字符串",
+                  "suggested_agent_action": "若需转人工，给人工客服的内部处理建议"
+                }
+                置信度打分规则：
+                - 知识库完全覆盖且无需查外部ERP：0.85 - 0.98
+                - 知识库部分覆盖或缺少实时订单状态：0.50 - 0.75（此时 need_human 必须为 true）
+                - 知识库完全无相关依据或涉及价格补偿承诺：0.20 - 0.50（need_human 必须为 true）
+            - role: user
+              text: |
+                【渠道】{{#node_start.channel#}}
+                【客户ID】{{#node_start.customer_id#}}
+                【传入订单号】{{#node_start.order_id#}}
+                【意图分类】{{#node_intent_router.class_name#}}
+                【客户原话】{{#sys.query#}}
+                【知识库命中片段】
+                物流库：{{#node_kb_logistics.result#}}
+                售后库：{{#node_kb_policy.result#}}
+                尺码库：{{#node_kb_size.result#}}
+      - id: "node_code_confidence_guard"
+        position: { x: 1280, y: 260 }
+        type: custom
+        data:
+          title: "置信度门禁与飞书工单装配"
+          type: code
+          code_language: python3
+          variables:
+            - variable: raw_llm_json
+              value_selector: ["node_llm_copilot", "text"]
+            - variable: threshold_str
+              value_selector: ["env", "CONFIDENCE_THRESHOLD"]
+            - variable: store_name
+              value_selector: ["node_start", "store_name"]
+            - variable: channel
+              value_selector: ["node_start", "channel"]
+            - variable: customer_id
+              value_selector: ["node_start", "customer_id"]
+            - variable: fallback_order_id
+              value_selector: ["node_start", "order_id"]
+            - variable: user_query
+              value_selector: ["sys", "query"]
+          code: |
+            import json
+            import time
+
+            def main(raw_llm_json: str, threshold_str: str, store_name: str, channel: str, customer_id: str, fallback_order_id: str, user_query: str) -> dict:
+                try:
+                    threshold = float(threshold_str or "0.78")
+                except Exception:
+                    threshold = 0.78
+                try:
+                    cleaned = raw_llm_json.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                    data = json.loads(cleaned)
+                except Exception:
+                    data = {
+                        "intent": "unknown",
+                        "reply_text": "您的问题已收到，为确保给您最准确的答复，我已同步转交专属人工客服为您跟进。",
+                        "confidence": 0.30,
+                        "need_human": True,
+                        "missing_info": "LLM结构化输出解析异常，触发兜底转人工",
+                        "extracted_order_id": fallback_order_id or "",
+                        "suggested_agent_action": "人工核查原始咨询并及时回访"
+                    }
+                confidence = float(data.get("confidence", 0.0))
+                should_escalate = bool(data.get("need_human", False)) or (confidence < threshold)
+                order_id = data.get("extracted_order_id") or fallback_order_id or "未提供"
+                ticket_id = f"TK-{int(time.time())}"
+                ticket_payload = {
+                    "workflow_type": "support_ticket",
+                    "ticket_id": ticket_id,
+                    "priority": "P1_HIGH" if confidence < 0.55 else "P2_MEDIUM",
+                    "store_name": store_name or "官方旗舰店",
+                    "channel": channel or "天猫/淘宝",
+                    "customer_id": customer_id or "匿名访客",
+                    "order_id": order_id,
+                    "intent": data.get("intent", "general"),
+                    "confidence": round(confidence, 2),
+                    "escalation_reason": data.get("missing_info") or f"置信度 {confidence:.2f} 低于自动回复阈值 {threshold:.2f}",
+                    "customer_message": user_query,
+                    "draft_reply": data.get("reply_text", ""),
+                    "suggested_agent_action": data.get("suggested_agent_action", "请人工复核后在 10 分钟内回复客户")
+                }
+                return {
+                    "should_escalate": "true" if should_escalate else "false",
+                    "reply_text": data.get("reply_text", ""),
+                    "confidence": round(confidence, 2),
+                    "ticket_id": ticket_id,
+                    "ticket_json": json.dumps(ticket_payload, ensure_ascii=False)
+                }
+          outputs:
+            should_escalate: { type: string }
+            reply_text: { type: string }
+            confidence: { type: number }
+            ticket_id: { type: string }
+            ticket_json: { type: string }
+      - id: "node_if_escalate"
+        position: { x: 1580, y: 260 }
+        type: custom
+        data:
+          title: "是否触发转人工工单"
+          type: if-else
+          cases:
+            - case_id: "true"
+              logical_operator: and
+              conditions:
+                - comparison_operator: is
+                  value: "true"
+                  variable_selector: ["node_code_confidence_guard", "should_escalate"]
+      - id: "node_answer_auto"
+        position: { x: 1900, y: 120 }
+        type: custom
+        data:
+          title: "高置信度自动回复"
+          type: answer
+          answer: "{{#node_code_confidence_guard.reply_text#}}"
+      - id: "node_llm_complaint_ticket"
+        position: { x: 660, y: 640 }
+        type: custom
+        data:
+          title: "GLM-5.4 投诉情绪安抚与工单摘要"
+          type: llm
+          model:
+            provider: openai_api_compatible
+            name: glm-5.4
+            mode: chat
+            completion_params:
+              temperature: 0.15
+              max_tokens: 768
+              response_format: "json_object"
+          prompt_template:
+            - role: system
+              text: |
+                你是高级售后客诉主管助手。当前客户触发了【投诉升级】分支，必须第一时间共情安抚，并提取结构化飞书加急工单信息。
+                禁止与客户争辩，禁止擅自承诺现金赔偿金额。严格输出合法 JSON：
+                {
+                  "customer_comfort_reply": "80-120字真诚致歉与安抚话术，告知已分配加急工单并在15分钟内由专员联系",
+                  "issue_summary": "一句话归纳核心投诉点",
+                  "extracted_order_id": "提取的订单号，无则为空字符串",
+                  "risk_tags": ["例如：商品破损", "差评风险", "12315风险"],
+                  "suggested_agent_action": "建议值班主管采取的核查与处理方案"
+                }
+            - role: user
+              text: |
+                【店铺】{{#node_start.store_name#}} / 【渠道】{{#node_start.channel#}}
+                【客户ID】{{#node_start.customer_id#}} / 【订单号】{{#node_start.order_id#}}
+                【客户投诉原话】{{#sys.query#}}
+      - id: "node_code_complaint_pack"
+        position: { x: 980, y: 640 }
+        type: custom
+        data:
+          title: "封装 P0 飞书客诉工单 JSON"
+          type: code
+          code_language: python3
+          variables:
+            - variable: raw_json
+              value_selector: ["node_llm_complaint_ticket", "text"]
+            - variable: store_name
+              value_selector: ["node_start", "store_name"]
+            - variable: channel
+              value_selector: ["node_start", "channel"]
+            - variable: customer_id
+              value_selector: ["node_start", "customer_id"]
+            - variable: fallback_order_id
+              value_selector: ["node_start", "order_id"]
+            - variable: user_query
+              value_selector: ["sys", "query"]
+          code: |
+            import json
+            import time
+
+            def main(raw_json: str, store_name: str, channel: str, customer_id: str, fallback_order_id: str, user_query: str) -> dict:
+                try:
+                    cleaned = raw_json.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                    data = json.loads(cleaned)
+                except Exception:
+                    data = {
+                        "customer_comfort_reply": "非常抱歉给您带来不好的购物体验，我已为您创建最高优先级加急工单，专属售后主管将在 15 分钟内联系您妥善处理。",
+                        "issue_summary": "客户强烈投诉，需主管立即介入",
+                        "extracted_order_id": fallback_order_id or "",
+                        "risk_tags": ["投诉升级"],
+                        "suggested_agent_action": "立即核查订单并电话/旺旺回访安抚"
+                    }
+                ticket_id = f"TK-P0-{int(time.time())}"
+                payload = {
+                    "workflow_type": "support_ticket",
+                    "ticket_id": ticket_id,
+                    "priority": "P0_CRITICAL",
+                    "store_name": store_name or "官方旗舰店",
+                    "channel": channel or "天猫/淘宝",
+                    "customer_id": customer_id or "匿名访客",
+                    "order_id": data.get("extracted_order_id") or fallback_order_id or "未提供",
+                    "intent": "complaint_escalation",
+                    "confidence": 0.99,
+                    "escalation_reason": data.get("issue_summary", "客户触发投诉升级"),
+                    "risk_tags": data.get("risk_tags", ["投诉升级"]),
+                    "customer_message": user_query,
+                    "draft_reply": data.get("customer_comfort_reply", ""),
+                    "suggested_agent_action": data.get("suggested_agent_action", "15 分钟内主管人工回访")
+                }
+                return {
+                    "ticket_id": ticket_id,
+                    "comfort_reply": data.get("customer_comfort_reply", ""),
+                    "ticket_json": json.dumps(payload, ensure_ascii=False)
+                }
+          outputs:
+            ticket_id: { type: string }
+            comfort_reply: { type: string }
+            ticket_json: { type: string }
+      - id: "node_http_feishu_ticket"
+        position: { x: 1900, y: 420 }
+        type: custom
+        data:
+          title: "推送结构化飞书工单至桥接服务"
+          type: http-request
+          method: post
+          url: "{{#env.FEISHU_BRIDGE_URL#}}"
+          authorization:
+            type: api-key
+            config:
+              type: bearer
+              api_key: "{{#env.BRIDGE_BEARER_TOKEN#}}"
+          headers: "Content-Type: application/json\nX-Dify-Workflow: 01-ecommerce-support-copilot"
+          body:
+            type: raw-text
+            data: "{{#node_code_confidence_guard.ticket_json#}}{{#node_code_complaint_pack.ticket_json#}}"
+          timeout:
+            connect: 5
+            read: 10
+            write: 5
+      - id: "node_answer_escalated"
+        position: { x: 2200, y: 420 }
+        type: custom
+        data:
+          title: "转人工安抚与工单回执"
+          type: answer
+          answer: "{{#node_code_complaint_pack.comfort_reply#}}{{#node_code_confidence_guard.reply_text#}}\n\n---\n系统已同步为您创建专属售后工单（工单号：`{{#node_code_complaint_pack.ticket_id#}}{{#node_code_confidence_guard.ticket_id#}}`），值班客服专员将优先为您跟进处理。"
