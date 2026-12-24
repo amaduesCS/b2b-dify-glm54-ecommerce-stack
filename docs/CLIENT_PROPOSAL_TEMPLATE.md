@@ -140,7 +140,7 @@
 ### 在线体验与下单通道
 
 - 爱发电主页（Tier 1 即买即得 / 各阶梯下单入口）：https://afdian.com/a/aiefficiencylab
-- 在线 ROI 演示页（可输入贵司订单量即时测算）：https://shah-limon.github.io/devcrypto-hub/b2b-ai/
+- 在线 ROI 演示页（可输入贵司订单量即时测算）：https://amaduescs.github.io/devcrypto-hub/b2b-ai/
 
 ### 签约确认栏
 
@@ -157,5 +157,5 @@
 
 > **内部使用提示（发送客户前删除此区块）**：  
 > 1. 全局替换 `【客户公司名称】`、`【YYYYMMDD】`、`【客户简称】`、`【填写日期】`。  
-> 2. 第四节 ROI 表格如已获取客户真实订单量，可直接使用在线计算器（`https://shah-limon.github.io/devcrypto-hub/b2b-ai/`）核算出定制数值后替换。  
+> 2. 第四节 ROI 表格如已获取客户真实订单量，可直接使用在线计算器（`https://amaduescs.github.io/devcrypto-hub/b2b-ai/`）核算出定制数值后替换。  
 > 3. Tier 3 扩展至 ¥15,000 的报价仅在多店铺（>= 3 店）ERP 深度定制场景下出示。

@@ -3,7 +3,7 @@
 面向国内中小型企业与电商品牌团队的 **100% 开箱即用（Turnkey）私有化 AI 工作流交付栈**。  
 采用 **客户自有智谱 `GLM-5.4` API Key（BYOK）私有化部署模式**：服务方仅交付工作流编排与工程部署，**不转售 Token、不托管业务数据、零 ICP/API 分销合规风险**。
 
-- 在线 ROI 计算器与三大工作流实景演示页：[https://shah-limon.github.io/devcrypto-hub/b2b-ai/](https://shah-limon.github.io/devcrypto-hub/b2b-ai/)
+- 在线 ROI 计算器与三大工作流实景演示页：[https://amaduescs.github.io/devcrypto-hub/b2b-ai/](https://amaduescs.github.io/devcrypto-hub/b2b-ai/)
 - 爱发电自助套件与 48 小时代部署预约：[https://afdian.com/a/aiefficiencylab](https://afdian.com/a/aiefficiencylab)
 
 ---
